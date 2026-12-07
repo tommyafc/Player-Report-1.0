@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import io
-import tempfile
 import zipfile
 from pathlib import Path
 
@@ -18,42 +17,32 @@ st.title("⚽ Player Report")
 st.caption("Report 1 (profilo) e report 2 (archetipo) per ogni giocatore dei Top 5 campionati.")
 
 
-# ---------------------------------------------------------------- dati
+# ---------------------------------------------------------------- dati (gia' dentro l'app: cartella data/)
+DATASET, TOUCHES = DATA_DIR / "dataset_finale.csv", DATA_DIR / "touches.csv.gz"
+UPDATE_FILE = DATA_DIR / "update_label.txt"   # es. "07.12.2026": data mostrata nel footer dei report
+
+
 @st.cache_resource(show_spinner="Preparo i dati (metriche, percentili, PCA, archetipi)…")
-def load_prepared(ds_bytes: bytes, touches_bytes: bytes):
-    with tempfile.TemporaryDirectory() as tmp:
-        d, t = Path(tmp) / "dataset_finale.csv", Path(tmp) / "touches.csv.gz"
-        d.write_bytes(ds_bytes)
-        t.write_bytes(touches_bytes)
-        return rs.prepare(d, t)
+def load_prepared(_mtimes: tuple):
+    return rs.prepare(DATASET, TOUCHES)
 
 
-local_ds, local_t = DATA_DIR / "dataset_finale.csv", DATA_DIR / "touches.csv.gz"
-with st.sidebar:
-    st.header("Dati")
-    up_ds = st.file_uploader("dataset_finale.csv", type="csv")
-    up_t = st.file_uploader("touches.csv.gz", type=["gz", "csv"])
-    st.caption("Se non carichi nulla, usa i file nella cartella `data/` del repository (se ci sono).")
-
-if up_ds is not None and up_t is not None:
-    ds_bytes, t_bytes, src = up_ds.getvalue(), up_t.getvalue(), "file caricati"
-elif local_ds.exists() and local_t.exists():
-    ds_bytes, t_bytes, src = local_ds.read_bytes(), local_t.read_bytes(), "file del repository"
-else:
-    st.info("Carica `dataset_finale.csv` e `touches.csv.gz` nella barra laterale per iniziare.")
+if not (DATASET.exists() and TOUCHES.exists()):
+    st.error("Dati non trovati: servono `data/dataset_finale.csv` e `data/touches.csv.gz` nel repository.")
     st.stop()
 
 try:
-    prepared = load_prepared(ds_bytes, t_bytes)
+    prepared = load_prepared((DATASET.stat().st_mtime, TOUCHES.stat().st_mtime))
 except SystemExit as exc:      # il codice dei report usa SystemExit per i messaggi d'errore sui dati
     st.error(str(exc))
     st.stop()
 except Exception as exc:       # noqa: BLE001
     st.error(f"Errore nella preparazione dei dati: {type(exc).__name__}: {exc}")
     st.stop()
+update_label = UPDATE_FILE.read_text().strip() if UPDATE_FILE.exists() else None
 
 opts = rs.player_options(prepared)
-st.sidebar.success(f"{len(opts)} giocatori nel campione ({src})")
+st.caption(f"{len(opts)} giocatori nel campione")
 
 # ---------------------------------------------------------------- selezione
 c1, c2 = st.columns([1, 3])
@@ -78,7 +67,7 @@ pid = int(row["playerId"])
 if st.button("Genera i report", type="primary"):
     with st.spinner(f"Genero i report di {row['name']}…"):
         try:
-            st.session_state["result"] = (pid, rs.render_reports(prepared, pid, dpi=dpi, accent=accent))
+            st.session_state["result"] = (pid, rs.render_reports(prepared, pid, dpi=dpi, accent=accent, update_label=update_label))
         except SystemExit as exc:
             st.error(str(exc))
         except Exception as exc:  # noqa: BLE001
