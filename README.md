@@ -28,3 +28,12 @@ I dati sono gia' nella cartella `data/`: l'app non chiede nessun upload.
 - **Nuovi dati:** rigenera `dataset_finale.csv` e `touches.csv.gz` con `build_dataset.py`, sostituisci i file in `data/`, aggiorna la data in `data/update_label.txt` e fai commit: l'app si aggiorna da sola.
 - **Modifiche ai report:** sostituisci `player_report.py` con la versione nuova e fai commit: l'app si aggiorna da sola.
 - Gli archetipi dipendono dai dati: se cambiano i cluster, aggiorna i nomi in `ARCHETYPES` dentro `player_report.py`.
+
+
+## Struttura (multipagina)
+- `app.py` – router (`st.navigation`): Presentazione, Report giocatore, Esplora giocatori.
+- `views/home.py` – pagina di presentazione (profilo X https://x.com/Onesto_analyst, descrizione, link alle altre pagine).
+- `views/report.py` – generatore dei report 1 e 2 con filtri a cascata campionato → squadra → ruolo → giocatore.
+- `views/explorer.py` + `explorer_service.py` – tabella con filtri (campionato, squadra, ruolo, archetipo, minuti, età) e criteri su score globali / metriche singole (percentile minimo, AND/OR, sul campione o sul ruolo); i giocatori che rispettano i criteri sono evidenziati.
+- `common.py` – ricerca dati e cache. Servono sempre `data/dataset_finale.csv` e `data/touches.csv.gz`.
+- Streamlit minimo consigliato: 1.40.
