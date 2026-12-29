@@ -4,8 +4,9 @@ import streamlit as st
 st.set_page_config(page_title="Onesto Analisi", page_icon="⚽", layout="wide")
 
 pages = [
-    st.Page("views/home.py", title="Presentazione", icon="🏠", default=True),
-    st.Page("views/report.py", title="Report giocatore", icon="📄"),
-    st.Page("views/explorer.py", title="Esplora giocatori", icon="🔎"),
+    st.Page("view_home.py", title="Presentazione", icon="🏠", default=True),
+    st.Page("view_report.py", title="Report giocatore", icon="📄"),
+    st.Page("view_live.py", title="Report interattivi", icon="📊"),
+    st.Page("view_explorer.py", title="Esplora giocatori", icon="🔎"),
 ]
 st.navigation(pages).run()

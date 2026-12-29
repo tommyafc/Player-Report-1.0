@@ -6,3 +6,4 @@ matplotlib
 mplsoccer
 pillow
 adjustText
+plotly>=5.20
