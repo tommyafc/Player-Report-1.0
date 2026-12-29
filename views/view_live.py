@@ -36,7 +36,27 @@ def _data(_prepared, player_id: int, key: str):
     return ls.player_header(_prepared, player_id), ls.score_blocks(_prepared, player_id), ls.archetype_data(_prepared, player_id)
 
 
-hdr, blk, arc = _data(prepared, pid, str(update_label))
+# cache dei dati costruita con una versione vecchia del codice: la svuoto e ricarico (una sola volta)
+if any(c not in prepared.df_score.columns for c in pr.SCORE_COLS) and not st.session_state.get("lv_cleared"):
+    st.session_state["lv_cleared"] = True
+    st.cache_resource.clear()
+    st.cache_data.clear()
+    st.rerun()
+
+try:
+    hdr, blk, arc = _data(prepared, pid, str(update_label))
+except Exception as exc:  # noqa: BLE001
+    st.error(f"Errore nel calcolo del report: {type(exc).__name__}: {exc}")
+    with st.expander("Dettagli per capire cosa non va", expanded=True):
+        st.write("player_report.py in uso:", getattr(pr, "__file__", "?"))
+        st.write("SCORE_COLS del codice:", list(pr.SCORE_COLS))
+        st.write("Colonne score nei dati caricati:", [c for c in prepared.df_score.columns if isinstance(c, str) and c.startswith("score")])
+        st.write("Righe/colonne df_score:", prepared.df_score.shape)
+    if st.button("Svuota la cache e riprova"):
+        st.cache_resource.clear()
+        st.cache_data.clear()
+        st.rerun()
+    st.stop()
 ACC, SOFT, ON = hdr["accent"], hdr["accent_soft"], hdr["on_accent"]
 
 
