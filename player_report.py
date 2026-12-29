@@ -328,15 +328,40 @@ def min_minutes_required(ds: pd.DataFrame) -> int:
     return int(np.floor(_minutes_threshold(ds[ds["position"] != "GK"]))) + 1
 
 
+_T_GROUPS = None     # se impostato (da build_features(by_role=True)): ruolo di ogni riga del campione, i T-score si calcolano per ruolo
+T_BY_ROLE = False    # ultimo valore usato: serve solo per la nota a piede pagina dei report
+
+
 def _tscore_series(x: pd.Series) -> pd.Series:
-    """T-score = 50 + 10 z (z = (x - media) / dev.std. sul campione), z limitato a +-T_CLIP, cioe' T tra 100 - T_MAX e T_MAX."""
+    """T-score = 50 + 10 z (z = (x - media) / dev.std. sul campione), z limitato a +-T_CLIP, cioe' T tra 100 - T_MAX e T_MAX.
+    Con _T_GROUPS impostato media e dev.std. sono quelle del ruolo (il giocatore si confronta solo con i pari ruolo)."""
     x = x.replace([np.inf, -np.inf], np.nan)
+    if _T_GROUPS is not None and len(x) == len(_T_GROUPS) and x.index.equals(_T_GROUPS.index):
+        g = x.groupby(_T_GROUPS)
+        sd = g.transform(lambda v: v.std(ddof=0))
+        z = ((x - g.transform("mean")) / sd.where(sd > 0)).fillna(0.0)
+        return 50.0 + 10.0 * z.clip(-T_CLIP, T_CLIP)
     sd = x.std(ddof=0)
     z = (x - x.mean()) / sd if sd > 0 else x * 0
     return 50.0 + 10.0 * z.clip(-T_CLIP, T_CLIP)
 
 
-def build_features(ds: pd.DataFrame, per: str = "minutes"):
+def build_features(ds: pd.DataFrame, per: str = "minutes", by_role: bool = False):
+    """Come _build_features_impl; by_role=True calcola tutti i T-score (metriche e score) solo tra i giocatori dello stesso ruolo."""
+    global _T_GROUPS, T_BY_ROLE
+    _T_GROUPS = None
+    if by_role:
+        _s = select_sample(ds).reset_index(drop=True)
+        _T_GROUPS = _s["position"].apply(get_role_label)
+        _T_GROUPS.index = _s.index
+    T_BY_ROLE = bool(by_role)
+    try:
+        return _build_features_impl(ds, per)
+    finally:
+        _T_GROUPS = None
+
+
+def _build_features_impl(ds: pd.DataFrame, per: str = "minutes"):
     """
     Restituisce (df_score, df_pct):
       df_score -> 10 score per giocatore (per il radar): T-score (0-100, media 50) o percentili 0-100
@@ -1275,7 +1300,7 @@ def _finalize(ctx, axes, out_path: Path, dpi: int):
     fig.text(0.5, 0.13 / H,
              f"Whoscored.com  |  Top5 Leagues {SEASON}  -  UPDATE: {ctx.update_label}  |  "
              f"Per {MINUTES_UNIT} min, defensive actions possession adj.  |  Similarity & archetypes: raw per {TOUCH_UNIT} touches"
-             f"{'  |  T-scores' if METRIC_SCALE == 'tscore' else ''}  |  {HANDLE}",
+             f"{('  |  T-scores' + (' vs same-role peers' if T_BY_ROLE else '')) if METRIC_SCALE == 'tscore' else ''}  |  {HANDLE}",
              ha="center", va="bottom", fontsize=6.3, color="#7a7a7a")
     fig.add_artist(Rectangle((0, 0), 1, 0.05 / H, transform=fig.transFigure, color=ctx.accent, lw=0))
     fig.savefig(out_path, dpi=dpi, facecolor="white", edgecolor="none", bbox_inches="tight")
@@ -1870,7 +1895,7 @@ def make_report_archetype(player_id: int, df_score, df_pct, df_pct_sim, comps, c
                 col_sim = SIM_COL
             _radar_title(ax_r, f"{_short_name(sim['name']).upper()}  ·  Similarity {float(sim['similarity_score']):.0f}%", logo_sim, col_sim,
                          team_name(sim["teamId"]))
-            _draw_radar(ctx, ax_r, params, vals, sv, label_fs=4.6, scale=1.04, compare_color=col_sim, show_nums=False, hollow=True,
+            _draw_radar(ctx, ax_r, params, vals, sv, label_fs=4.0, scale=1.0, compare_color=col_sim, show_nums=False, hollow=True,
                          highs=highs)
             used.append(ax_r)
     for ax_r in ax_rad:
@@ -2586,6 +2611,8 @@ def main(argv=None):
     ap.add_argument("--list-archetypes", action="store_true",
                     help="stampa archetipi di ogni ruolo con le metriche piu' impattanti e termina")
     ap.add_argument("--members", action="store_true", help="con --list-archetypes: elenca anche i giocatori")
+    ap.add_argument("--by-role", action="store_true",
+                    help="T-score (metriche e score) calcolati solo tra i giocatori dello stesso ruolo invece che su tutto il campione")
     ap.add_argument("--accent", default=None, help="colore principale (hex, es. '#e21a2c'); default: dal logo")
     args = ap.parse_args(argv)
     if not args.players and not args.id and not args.list_archetypes:
@@ -2594,7 +2621,7 @@ def main(argv=None):
     print("Font:", setup_font(args.font, args.font_dir)[0])
     ds = load_dataset(args.dataset)
     min_minutes = min_minutes_required(ds)
-    df_score, df_pct = build_features(ds, per="minutes")      # metriche generali
+    df_score, df_pct = build_features(ds, per="minutes", by_role=args.by_role)      # metriche generali
     _, df_pct_sim = build_features(ds, per="touches")          # solo per la similarita'
     assert (df_pct["playerId"].values == df_pct_sim["playerId"].values).all()
     touches = pd.read_csv(args.touches)

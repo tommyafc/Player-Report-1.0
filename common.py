@@ -27,8 +27,8 @@ def find_data(name: str) -> Path | None:
 
 
 @st.cache_resource(show_spinner="Preparo i dati (metriche, percentili, PCA, archetipi)…")
-def _load_prepared(dataset: str, touches: str, _mtimes: tuple):
-    return rs.prepare(Path(dataset), Path(touches))
+def _load_prepared(dataset: str, touches: str, _mtimes: tuple, by_role: bool = False):
+    return rs.prepare(Path(dataset), Path(touches), by_role=by_role)
 
 
 @st.cache_resource(show_spinner="Preparo la tabella dei giocatori…")
@@ -36,8 +36,8 @@ def _load_explorer(dataset: str, touches: str, _mtimes: tuple):
     return ex.build_explorer(_load_prepared(dataset, touches, _mtimes))
 
 
-def load_all():
-    """Ritorna (Prepared, Explorer, update_label); mostra un errore e ferma la pagina se i dati mancano."""
+def load_all(by_role: bool = False):
+    """by_role=True: score e metriche confrontati solo con i pari ruolo. Ritorna (Prepared, Explorer, update_label); mostra un errore e ferma la pagina se i dati mancano."""
     dataset, touches = find_data("dataset_finale.csv"), find_data("touches.csv.gz")
     if dataset is None or touches is None:
         missing = [n for n, f in (("dataset_finale.csv", dataset), ("touches.csv.gz", touches)) if f is None]
@@ -50,7 +50,7 @@ def load_all():
     pr_file = HERE / "player_report.py"   # cambia il codice dei report -> la cache dei dati si invalida da sola
     key = (dataset.stat().st_mtime, touches.stat().st_mtime, pr_file.stat().st_mtime if pr_file.exists() else 0)
     try:
-        prepared = _load_prepared(str(dataset), str(touches), key)
+        prepared = _load_prepared(str(dataset), str(touches), key, by_role)
         explorer = _load_explorer(str(dataset), str(touches), key)
     except SystemExit as exc:      # il codice dei report usa SystemExit per i messaggi d'errore sui dati
         st.error(str(exc))
