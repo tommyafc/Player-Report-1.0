@@ -13,7 +13,9 @@ from common import load_all
 st.title("📊 Report interattivi")
 st.caption("Archetipo e blocchi degli score: grafici e tabelle vivi, con tooltip e zoom (non sono immagini).")
 
-prepared, _, update_label = load_all()
+by_role = st.toggle("Score confrontati solo con i pari ruolo", value=False, key="by_role",
+                    help="Spento: T-score calcolati su tutti i giocatori del campione. Acceso: ogni giocatore e' confrontato solo con chi gioca nel suo ruolo (media 50 per ruolo).")
+prepared, _, update_label = load_all(by_role)
 opts = rs.player_options(prepared).copy()
 opts["league"] = [pr.team_league(t) or "?" for t in opts["teamId"]]
 
@@ -44,7 +46,7 @@ if any(c not in prepared.df_score.columns for c in pr.SCORE_COLS) and not st.ses
     st.rerun()
 
 try:
-    hdr, blk, arc = _data(prepared, pid, str(update_label))
+    hdr, blk, arc = _data(prepared, pid, f"{update_label}|{by_role}")
 except Exception as exc:  # noqa: BLE001
     st.error(f"Errore nel calcolo del report: {type(exc).__name__}: {exc}")
     with st.expander("Dettagli per capire cosa non va", expanded=True):
@@ -161,8 +163,12 @@ with tab_arch:
     me_r = list(np.array(arc["scores"]) / highs * 100)
     for col, s in zip(cols, arc["similar"]):
         with col:
-            st.markdown(f"**{s['name']}** · Similarity {s['similarity']:.0f}%")
-            st.caption(s["team"])
+            lc, tc = st.columns([1, 5])
+            logo = pr.load_team_logo(s["teamId"])
+            if logo is not None:
+                lc.image(logo, width=44)
+            tc.markdown(f"**{s['name']}** · Similarity {s['similarity']:.0f}%")
+            tc.caption(s["team"])
             r2 = list(np.array(s["scores"]) / highs * 100)
             f = go.Figure()
             f.add_trace(go.Scatterpolar(r=r2 + r2[:1], theta=theta, name=s["name"], fill="toself", fillcolor="rgba(43,43,43,0.15)",
@@ -171,8 +177,8 @@ with tab_arch:
             f.add_trace(go.Scatterpolar(r=me_r + me_r[:1], theta=theta, name=hdr["name"], fill="toself", fillcolor=_rgba(ACC, 0.22),
                                         line=dict(color=ACC, width=2), customdata=arc["scores"] + arc["scores"][:1],
                                         hovertemplate="%{theta}: %{customdata:.0f}<extra>" + html.escape(hdr["name"]) + "</extra>"))
-            f.update_layout(height=340, margin=dict(l=40, r=40, t=20, b=20), showlegend=False,
-                            polar=dict(radialaxis=dict(visible=False, range=[0, 100]), angularaxis=dict(tickfont=dict(size=10))))
+            f.update_layout(height=340, margin=dict(l=62, r=62, t=24, b=24), showlegend=False,
+                            polar=dict(radialaxis=dict(visible=False, range=[0, 100]), angularaxis=dict(tickfont=dict(size=8.5))))
             st.plotly_chart(f, use_container_width=True, config={"displaylogo": False})
 
 # =====================================================================  BLOCCHI
@@ -199,6 +205,8 @@ with tab_blk:
 .sb-note{{color:#7a7a7a;font-size:11.5px}}
 </style>"""
     st.markdown(CSS, unsafe_allow_html=True)
+    if by_role:
+        st.info("Modalità pari ruolo: i T-score sono calcolati solo tra i giocatori dello stesso ruolo (media 50 per ruolo).")
     st.caption("Valori a sinistra delle barre: per 90 minuti · * azioni difensive aggiustate per il possesso · barre: stessa scala per tutte, "
                "T-score medio = 50 (linea al centro) · − dopo la barra = metrica inversa (meno è meglio).")
 
