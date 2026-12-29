@@ -1,7 +1,5 @@
-"""Player report: interactive archetype and score blocks drawn natively in the app, plus downloadable image reports."""
+"""Player report: interactive archetype and score blocks drawn natively in the app, ."""
 import html
-import io
-import zipfile
 
 import numpy as np
 import plotly.graph_objects as go
@@ -10,7 +8,7 @@ import streamlit as st
 import live_service as ls
 import player_report as pr
 import report_service as rs
-from common import find_data, load_all
+from common import load_all
 
 st.set_page_config(page_title="Player report", page_icon="⚽", layout="wide")
 st.markdown("""<style>
@@ -19,7 +17,7 @@ html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"]
 [data-testid="stMarkdownContainer"], label, p, h1, h2, h3, h4, span { color: #141414; }
 </style>""", unsafe_allow_html=True)
 st.title("⚽ Player report")
-st.caption("Top 5 leagues · archetype, score blocks and downloadable image reports for every player.")
+st.caption("Top 5 leagues · archetype and score blocks for every player.")
 
 by_role = st.toggle("Compare scores with same-role peers only", value=False, key="by_role",
                     help="Off: T-scores are computed on all players in the sample. On: each player is compared only with players of the same role (mean 50 per role).")
@@ -92,7 +90,7 @@ h2.markdown(f"## {hdr['name']}  <span style='background:{ACC};color:{ON};padding
             f"vertical-align:middle'>{hdr['role'].upper()}</span>", unsafe_allow_html=True)
 h2.caption("  ·  ".join(bits) + f"   |   {hdr['position']}")
 
-tab_arch, tab_blk, tab_img = st.tabs(["Archetype", "Score blocks", "Image reports"])
+tab_arch, tab_blk = st.tabs(["Archetype", "Score blocks"])
 
 # =====================================================================  ARCHETIPO
 with tab_arch:
@@ -155,8 +153,14 @@ with tab_arch:
     with right:
         st.subheader("Archetype fit")
         for m in arc["membership"]:
-            st.markdown(f"**{m['name']}**" if m["mine"] else m["name"])
-            st.progress(float(m["pct"]), text=f"{m['pct'] * 100:.0f}%")
+            col = ACC if m["mine"] else _mixc(ACC, 0.55)
+            name = html.escape(m["name"])
+            st.markdown(
+                f"<div style='margin:6px 0 12px'><div style='display:flex;justify-content:space-between;font-size:15px;"
+                f"font-weight:{700 if m['mine'] else 400}'><span>{name}</span><span style='font-weight:800'>{m['pct'] * 100:.0f}%</span></div>"
+                f"<div style='background:#ececec;border-radius:6px;height:12px;margin-top:4px'>"
+                f"<div style='width:{m['pct'] * 100:.1f}%;background:{col};height:12px;border-radius:6px'></div></div></div>",
+                unsafe_allow_html=True)
         st.subheader("Archetype profile")
         st.markdown(f"<div style='color:{ACC};font-weight:700;font-size:1.15rem'>{html.escape(arc['my_name'])}</div>", unsafe_allow_html=True)
         st.write(arc["desc"] or f"Players grouped by similarity of playing style among {arc['role'].lower()}s.")
@@ -237,35 +241,3 @@ with tab_blk:
     cl.markdown("".join(card(b) for b in blocks[:best]), unsafe_allow_html=True)
     cr.markdown("".join(card(b) for b in blocks[best:]), unsafe_allow_html=True)
 
-# =====================================================================  IMAGE REPORTS
-with tab_img:
-    st.caption("PNG reports: 1 profile, 2 archetype, 3 scores, 7 transfer fit (not shown if the player already plays for the chosen team).")
-    o1, o2, o3 = st.columns(3)
-    dpi = o1.slider("Resolution (dpi)", 100, 600, 200, 50, help="Higher = larger image, slower")
-    all_teams = sorted(pr.TEAM_NAMES.values())
-    target_team = o2.selectbox("Transfer fit: destination team", all_teams, index=all_teams.index("Arsenal"))
-    use_accent = o3.checkbox("Manual main colour (default: from the team logo)")
-    accent = o3.color_picker("Colour", "#e21a2c") if use_accent else None
-    if st.button("Generate image reports", type="primary"):
-        with st.spinner(f"Generating the reports of {hdr['name']}…"):
-            try:
-                st.session_state["img_result"] = (pid, by_role, rs.render_reports(
-                    prepared, pid, dpi=dpi, accent=accent, update_label=update_label, target_team=target_team,
-                    team_matches_path=find_data("team_matches.csv")))
-            except SystemExit as exc:
-                st.error(str(exc))
-            except Exception as exc:  # noqa: BLE001
-                st.error(f"Generation error: {type(exc).__name__}: {exc}")
-    res = st.session_state.get("img_result")
-    if res and res[0] == pid and res[1] == by_role:
-        images = res[2]
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-            for n, b in images.items():
-                z.writestr(n, b)
-        st.download_button("⬇️ Download all (zip)", buf.getvalue(), file_name=f"reports_{pid}.zip", mime="application/zip")
-        names = ["Profile", "Archetype", "Scores", "Transfer fit"][:len(images)]
-        for tab, (n, nm) in zip(st.tabs(names), zip(images, names)):
-            with tab:
-                st.image(images[n], use_container_width=True)
-                st.download_button("⬇️ Download PNG", images[n], file_name=n, mime="image/png", key=f"dl_{n}")
