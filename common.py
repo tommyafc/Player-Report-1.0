@@ -47,7 +47,8 @@ def load_all():
             st.write("File presenti nella cartella dell'app:", sorted(p.name for p in HERE.iterdir()))
             st.write("File presenti in `data/`:", sorted(p.name for p in DATA_DIR.iterdir()) if DATA_DIR.exists() else "la cartella `data/` non esiste")
         st.stop()
-    key = (dataset.stat().st_mtime, touches.stat().st_mtime)
+    pr_file = HERE / "player_report.py"   # cambia il codice dei report -> la cache dei dati si invalida da sola
+    key = (dataset.stat().st_mtime, touches.stat().st_mtime, pr_file.stat().st_mtime if pr_file.exists() else 0)
     try:
         prepared = _load_prepared(str(dataset), str(touches), key)
         explorer = _load_explorer(str(dataset), str(touches), key)
