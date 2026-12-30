@@ -10,17 +10,22 @@ import player_report as pr
 import report_service as rs
 from common import load_all
 
-st.set_page_config(page_title="Player report", page_icon="⚽", layout="wide")
+st.set_page_config(page_title="Player report", layout="wide")
 st.markdown("""<style>
 html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"], [data-testid="stSidebar"], .main {
     background-color: #ffffff !important; color: #141414 !important; }
 [data-testid="stMarkdownContainer"], label, p, h1, h2, h3, h4, span { color: #141414; }
 </style>""", unsafe_allow_html=True)
-st.title("⚽ Player report")
-st.caption("Top 5 leagues · archetype and score blocks for every player.")
+st.markdown("""<div style="border-bottom:1px solid #d9d9d9;padding:4px 0 14px;margin-bottom:18px">
+<div style="font-size:12px;letter-spacing:2.5px;color:#7a7a7a;font-weight:600">ONESTO ANALYST</div>
+<div style="font-size:34px;font-weight:800;letter-spacing:-0.5px;line-height:1.15;color:#141414">Player Report</div>
+<div style="font-size:14px;color:#5b5b5b;margin-top:2px">Scouting profiles, playing-style archetypes and performance scores · Top 5 European leagues 2026/27</div>
+</div>""", unsafe_allow_html=True)
 
-by_role = st.toggle("Compare scores with same-role peers only", value=False, key="by_role",
-                    help="Off: T-scores are computed on all players in the sample. On: each player is compared only with players of the same role (mean 50 per role).")
+vs_all = st.toggle("Compare scores with all players (instead of same-role peers)", value=False, key="vs_all",
+                   help="Off (default): each player is compared only with players of the same role (mean 50 per role). "
+                        "On: T-scores are computed on all outfield players in the sample.")
+by_role = not vs_all
 prepared, _, update_label = load_all(by_role)
 opts = rs.player_options(prepared).copy()
 opts["league"] = [pr.team_league(t) or "?" for t in opts["teamId"]]
@@ -90,7 +95,7 @@ h2.markdown(f"## {hdr['name']}  <span style='background:{ACC};color:{ON};padding
             f"vertical-align:middle'>{hdr['role'].upper()}</span>", unsafe_allow_html=True)
 h2.caption("  ·  ".join(bits) + f"   |   {hdr['position']}")
 
-tab_arch, tab_blk = st.tabs(["Archetype", "Score blocks"])
+tab_blk, tab_arch, tab_sc = st.tabs(["Scores", "Archetype", "Scatter plot"])
 
 # =====================================================================  ARCHETIPO
 with tab_arch:
@@ -182,9 +187,12 @@ with tab_arch:
             tc.markdown(f"**{s['name']}** · Similarity {s['similarity']:.0f}%")
             tc.caption(s["team"])
             r2 = list(np.array(s["scores"]) / highs * 100)
+            scol = pr.dominant_color(logo, "#2b2b2b") if logo is not None else "#2b2b2b"
+            if pr._same_color(scol, ACC):          # compagni di squadra: stesso colore del giocatore -> uso uno scuro
+                scol = "#2b2b2b"
             f = go.Figure()
-            f.add_trace(go.Scatterpolar(r=r2 + r2[:1], theta=theta, name=s["name"], fill="toself", fillcolor="rgba(43,43,43,0.15)",
-                                        line=dict(color="#2b2b2b", width=1.5), customdata=s["scores"] + s["scores"][:1],
+            f.add_trace(go.Scatterpolar(r=r2 + r2[:1], theta=theta, name=s["name"], fill="toself", fillcolor=_rgba(scol, 0.20),
+                                        line=dict(color=scol, width=1.8), customdata=s["scores"] + s["scores"][:1],
                                         hovertemplate="%{theta}: %{customdata:.0f}<extra>" + html.escape(s["name"]) + "</extra>"))
             f.add_trace(go.Scatterpolar(r=me_r + me_r[:1], theta=theta, name=hdr["name"], fill="toself", fillcolor=_rgba(ACC, 0.22),
                                         line=dict(color=ACC, width=2), customdata=arc["scores"] + arc["scores"][:1],
@@ -217,8 +225,7 @@ with tab_blk:
 .sb-note{{color:#7a7a7a;font-size:11.5px}}
 </style>"""
     st.markdown(CSS, unsafe_allow_html=True)
-    if by_role:
-        st.info("Same-role mode: T-scores are computed only among players of the same role (mean 50 per role).")
+    st.info("T-scores vs same-role peers (mean 50 per role)." if by_role else "T-scores vs all outfield players in the sample.")
     st.caption("Values left of the bars: per 90 minutes · * defensive actions possession-adjusted · bars: same scale for all, "
                "T-score average = 50 (middle line) · − after the bar = inverted metric (fewer is better).")
 
@@ -241,3 +248,71 @@ with tab_blk:
     cl.markdown("".join(card(b) for b in blocks[:best]), unsafe_allow_html=True)
     cr.markdown("".join(card(b) for b in blocks[best:]), unsafe_allow_html=True)
 
+
+# =====================================================================  SCATTER PLOT
+@st.cache_data(show_spinner="Preparing the scatter data…")
+def _scatter(_prepared, key: str):
+    return ls.scatter_data(_prepared)
+
+
+with tab_sc:
+    tbl, sopts, dfs = _scatter(prepared, f"{update_label}|{by_role}")
+    st.caption("Pick any global score, intermediate metric or single metric for each axis (T-scores, "
+               + ("vs same-role peers" if by_role else "vs all outfield players") + "; 50 = average).")
+    lv_pick = st.multiselect("Metric levels available in the menus", list(sopts), default=list(sopts), key="sc_levels")
+    avail = {lab: col for lv in lv_pick for lab, col in sopts[lv].items()}
+    labels = list(avail)
+    if not labels:
+        st.info("Select at least one metric level.")
+        st.stop()
+    a1, a2 = st.columns(2)
+    d_x = labels.index("Passing") if "Passing" in labels else 0
+    d_y = labels.index("Progression") if "Progression" in labels else min(1, len(labels) - 1)
+    xl = a1.selectbox("X axis", labels, index=d_x, key="sc_x")
+    yl = a2.selectbox("Y axis", labels, index=d_y, key="sc_y")
+
+    f1, f2, f3, f4 = st.columns(4)
+    roles_all = sorted(tbl["role"].unique())
+    roles = f1.multiselect("Roles", roles_all, default=[hdr["role"]] if hdr["role"] in roles_all else roles_all, key="sc_roles")
+    leagues_all = sorted(tbl["league"].unique())
+    leagues = f2.multiselect("Leagues", leagues_all, default=leagues_all, key="sc_leagues")
+    min_min = f3.slider("Minimum minutes", 0, int(tbl["minuti_totali"].max()), 0, 50, key="sc_min")
+    colour_by = f4.selectbox("Colour by", ["None", "Role", "League"], key="sc_col")
+    n_lab = st.slider("Label the N most extreme players", 0, 40, 12, key="sc_nlab")
+
+    d = tbl.copy()
+    d["x"] = dfs[avail[xl]].to_numpy(dtype=float)
+    d["y"] = dfs[avail[yl]].to_numpy(dtype=float)
+    me_row = d[d["playerId"] == pid].iloc[0]
+    d = d[d["role"].isin(roles) & d["league"].isin(leagues) & (d["minuti_totali"] >= min_min) & (d["playerId"] != pid)]
+
+    fig_s = go.Figure()
+    hover = "<b>%{customdata[0]}</b><br>%{customdata[1]} · %{customdata[2]}<br>" + xl + ": %{x:.0f}<br>" + yl + ": %{y:.0f}<extra></extra>"
+    if colour_by == "None" or d.empty:
+        groups = [("Players", d, "#9a9a9a")]
+    else:
+        pal = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd", "#8c564b", "#17becf", "#bcbd22", "#e377c2", "#7f7f7f"]
+        key_col = "role" if colour_by == "Role" else "league"
+        groups = [(g, d[d[key_col] == g], pal[i % len(pal)]) for i, g in enumerate(sorted(d[key_col].unique()))]
+    for name, g, colr in groups:
+        fig_s.add_trace(go.Scatter(x=g["x"], y=g["y"], mode="markers", name=name, showlegend=colour_by != "None",
+                                   marker=dict(size=7, color=colr, opacity=0.55 if colour_by == "None" else 0.7,
+                                               line=dict(width=0.5, color="white")),
+                                   customdata=np.c_[g["name"], g["team"], g["role"]], hovertemplate=hover))
+    if n_lab and not d.empty:
+        dist = np.hypot(d["x"] - 50, d["y"] - 50)
+        lab_d = d.loc[dist.sort_values(ascending=False).index[:n_lab]]
+        fig_s.add_trace(go.Scatter(x=lab_d["x"], y=lab_d["y"], mode="text", text=[pr._short_name(n) for n in lab_d["name"]],
+                                   textposition="top center", textfont=dict(size=9, color="#222"), hoverinfo="skip", showlegend=False))
+    fig_s.add_trace(go.Scatter(x=[me_row["x"]], y=[me_row["y"]], mode="markers+text", text=[hdr["name"]], textposition="top center",
+                               textfont=dict(size=13, color="#141414"), name=hdr["name"],
+                               marker=dict(size=17, color=ACC, line=dict(width=2, color="#141414")),
+                               hovertemplate=f"<b>{html.escape(hdr['name'])}</b><br>{xl}: {me_row['x']:.0f}<br>{yl}: {me_row['y']:.0f}<extra></extra>"))
+    fig_s.add_vline(x=50, line=dict(color="#8a8a8a", width=1, dash="dash"))
+    fig_s.add_hline(y=50, line=dict(color="#8a8a8a", width=1, dash="dash"))
+    fig_s.update_layout(height=640, margin=dict(l=0, r=0, t=10, b=0), plot_bgcolor="white", paper_bgcolor="white",
+                        legend=dict(orientation="h", y=1.04, x=0), dragmode="pan")
+    fig_s.update_xaxes(title=xl, showgrid=True, gridcolor="#ececec", zeroline=False)
+    fig_s.update_yaxes(title=yl, showgrid=True, gridcolor="#ececec", zeroline=False)
+    st.plotly_chart(fig_s, use_container_width=True, config={"scrollZoom": True, "displaylogo": False})
+    st.caption(f"{len(d)} players shown. {hdr['name']} is always plotted. Hover for details; scroll to zoom, drag to pan.")
