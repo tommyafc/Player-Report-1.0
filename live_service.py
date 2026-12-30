@@ -100,3 +100,34 @@ def archetype_data(p, player_id: int, n_similar: int = 3) -> dict:
         score_labels=[pr.SCORE_LABELS[c] for c in pr.SCORE_COLS],
         highs=[float(np.ceil(p.df_score[c].astype(float).max())) for c in pr.SCORE_COLS],
     )
+
+
+# ------------------------------------------------------------------
+# SCATTER: tutti i giocatori, score globali / intermedi / singoli
+# ------------------------------------------------------------------
+LEVELS = ("Global scores", "Intermediate metrics", "Single metrics")
+
+
+def scatter_data(p):
+    """(tabella giocatori, {livello: {etichetta: colonna}}). Le colonne sono i T-score di df_score nella modalita' scelta."""
+    df = p.df_score
+    opts = {lv: {} for lv in LEVELS}
+    for sc in pr.SCORE_COLS:
+        opts[LEVELS[0]][pr.SCORE_LABELS[sc]] = sc
+        parent = None
+        items = []
+        for c in df.columns:
+            if isinstance(c, str) and c.startswith(f"cmp|{sc}|"):
+                _, _, idx, lv, lab = c.split("|", 4)
+                items.append((int(idx), lv, lab, c))
+        for _, lv, lab, c in sorted(items):
+            if lv == "a":
+                parent = lab
+                opts[LEVELS[1]][f"{pr.SCORE_LABELS[sc]} › {lab}"] = c
+            else:
+                opts[LEVELS[2]][f"{pr.SCORE_LABELS[sc]} › {parent} › {lab}" if parent else f"{pr.SCORE_LABELS[sc]} › {lab}"] = c
+    cols = ["playerId", "name", "teamId", "role", "minuti_totali"]
+    t = df[cols].copy()
+    t["team"] = [pr.team_name(x) for x in t["teamId"]]
+    t["league"] = [pr.team_league(x) or "?" for x in t["teamId"]]
+    return t.reset_index(drop=True), opts, df
